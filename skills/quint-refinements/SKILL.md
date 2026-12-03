@@ -27,7 +27,7 @@ description: Use when validating real code against a Quint model with quint-refi
 
 Do these in order. Each step has a check that must pass before the next.
 
-1. **Decide the boundary.** Name the production functions the model's actions will call, and the state the snapshot will read. If the logic is tangled into I/O, first extract a pure `apply(state, transition)` or `decide(...)` function that the existing code calls, with no behavior change and the existing tests still passing.
+1. **Decide the boundary.** Name the production functions the model's actions will call, and the state the snapshot will read. If the logic is tangled into I/O, first extract a pure `apply(state, transition)` or `decide(...)` function that the existing code calls, with no behavior change and the existing tests still passing. If one function runs several others the model has actions for, decide now how its order will be checked ([references/orchestrators.md](references/orchestrators.md)).
 2. **Write the model.** One `var state` record that mirrors the stored fields. One action per production transition. See [references/modeling.md](references/modeling.md).
 3. **Typecheck after every edit.** `quint typecheck model.qnt`. See [references/quint-gotchas.md](references/quint-gotchas.md) for the errors you will hit.
 4. **Write scenarios.** One `/// @conformance` run per behavior you want pinned to the code, including one per past incident. Run names end in `Run`. Run them in Quint first: `quint test scenarios.qnt --main=scenarios --match='Run$' --max-samples=1`.
@@ -83,6 +83,7 @@ The third command must print `[ok]`. The fourth must print `[violation]`: `never
 3. The broken variants and production mutations, each with the scenario and field that caught it.
 4. Scenario count and obligation count from the replay.
 5. Three lists: what is simulated and not proved, what is faked, what is not modelled.
+6. For each orchestrator, the replay that checks the order it runs its sub-calls in ([references/orchestrators.md](references/orchestrators.md) section 8).
 
 ## References
 
@@ -91,5 +92,6 @@ The third command must print `[ok]`. The fourth must print `[violation]`: `never
 | [references/modeling.md](references/modeling.md) | Shaping state, actions, time, crashes, networks, databases, concurrency |
 | [references/quint-gotchas.md](references/quint-gotchas.md) | Quint rejected something, or a command behaved oddly |
 | [references/adapters.md](references/adapters.md) | Writing the implementation side, or reading a divergence |
+| [references/orchestrators.md](references/orchestrators.md) | One production function runs several others that the model has actions for, and you need to check its order, not only each step |
 | [references/teeth.md](references/teeth.md) | Showing the model and the replay can fail; reviewing a model |
 | [references/operations.md](references/operations.md) | Harness scripts, CI, version pins, artifact size, machine load |

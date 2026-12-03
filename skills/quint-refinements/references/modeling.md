@@ -43,7 +43,7 @@ Split by job. `scenarios.qnt` and `properties.qnt` import `model.qnt`, which imp
 
 3. Shared helpers are `pure def` (or `def` if they read `state`). Every top-level action a scenario calls becomes a method the implementation must provide, so a helper written as an action adds a method nobody wanted.
 4. Give a protocol explicit phases, one action per phase (`start`, `claim`, `apply`, `complete`). A crash scenario is then a run that stops between two of them.
-5. Use `@primitive` only when one production command performs several actions and cannot be interrupted between them. If a crash between two actions matters, leave them as separate actions.
+5. Use `@primitive` only when one production command performs several actions and cannot be interrupted between them. If a crash between two actions matters, leave them as separate actions. For a function that runs other modelled functions, see [orchestrators.md](orchestrators.md).
 6. A step that is two requests in production is two actions in the model. A model that checks and writes in one atomic step hides the race between them.
 7. Keep guards and assignments inside the runtime vocabulary where you can ([`expression_vocabulary.json`](https://github.com/ArchAstro/quint-refinements/blob/main/packages/compiler/expression_vocabulary.json)). An action that uses an operator outside it (`foldl`, `intersect`, `head`, `slice`, `to`, `subseteq`, integer multiplication) is checked only against the state Quint reached, and its guards are not checked one by one. Release 0.2.0 rejects such an action at `compile` with `uses unsupported normalized operators`. Common rewrites:
 

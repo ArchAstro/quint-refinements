@@ -13,6 +13,13 @@ and the Rust, Go, TypeScript and Elixir runtimes share one version.
   databases and concurrency, writing adapters that read real state, Quint
   errors and their fixes, and the checks that show a passing run could have
   failed.
+- The skill covers orchestrators: one function that runs several functions the
+  model has actions for. `references/orchestrators.md` says when to combine
+  actions, use `@primitive` or keep them separate. It also covers reusing a
+  sub-model, pausing the real orchestrator between steps and recording each
+  sub-call in the snapshot, with the same example in Rust, Go, TypeScript and
+  Elixir. The adapter snippets for argument parsing and fixtures now cover all
+  four languages too.
 
 ### Changed
 
