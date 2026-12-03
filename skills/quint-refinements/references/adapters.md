@@ -15,12 +15,40 @@ Names differ per language (`fromState`, `Snapshot()`, callbacks in Elixir); the 
 
 ## 2. Action methods
 
-1. Parse arguments strictly and return an error on a shape you do not expect. In Rust, slice patterns keep it short:
+1. Parse arguments strictly and return an error on a shape you do not expect.
+
+   Rust:
 
    ```rust
    let [RuntimeValue::Text(machine)] = arguments else {
        return Err(format!("claim expects one machine: {arguments:?}"));
    };
+   ```
+
+   Go:
+
+   ```go
+   if len(arguments) != 1 {
+   	return fmt.Errorf("claim expects one machine: %v", arguments)
+   }
+   machine, ok := arguments[0].(refinements.Text)
+   if !ok {
+   	return fmt.Errorf("claim expects a text machine: %v", arguments)
+   }
+   ```
+
+   TypeScript (`asText` throws on any other kind):
+
+   ```ts
+   if (args.length !== 1) throw new Error(`claim expects one machine, got ${args.length} arguments`);
+   const machine = asText(args[0]);
+   ```
+
+   Elixir (a non-matching argument list raises `FunctionClauseError`):
+
+   ```elixir
+   @impl true
+   def claim(impl, [machine]), do: Lease.claim(impl, Access.as_text(machine))
    ```
 
 2. Call the production function. Widen visibility to the crate or add one read-only accessor if you must; do not add a hook to production code that exists only to steer the test.
@@ -45,16 +73,50 @@ Test the snapshot itself: convert the model's initial state into the system and 
 
 A named constant in the model reaches the code with no extra work. Override `fixtures` to bind a constant to the production value, so the two cannot drift:
 
+`"scenarios"` is the name of the compiled module.
+
+Rust (override `fixtures` on the generated trait):
+
 ```rust
 fn fixtures(artifact: &ConformanceArtifact) -> Result<FixtureTable, String> {
-    // "scenarios" is the name of the compiled module.
     Ok(FixtureTable::from_artifact("scenarios", artifact)
         .map_err(|error| error.to_string())?
         .insert("MAX_RETRIES", &MAX_RETRIES))
 }
 ```
 
-The bound value must implement `QuintFixture` (provided for `i64`, strings and sets of them; implement it for your own types). When someone changes the production constant, the run fails with `fixture MAX_RETRIES JSON diverged` before any scenario runs. The [generated Rust reference](https://github.com/ArchAstro/quint-refinements/blob/main/docs/reference/rust.md) has the full form.
+Go (pass `WithFixtures` to `RefineAll`):
+
+```go
+results, err := RefineAll(newAdapter, WithFixtures(func(artifact *refinements.ConformanceArtifact) (*refinements.FixtureTable, error) {
+	table, err := refinements.FixtureTableFromArtifact("scenarios", artifact)
+	if err != nil {
+		return nil, err
+	}
+	return table.Insert("MAX_RETRIES", refinements.IntFixture(MaxRetries)), nil
+}))
+```
+
+TypeScript (pass `fixtures` to `refineAll`):
+
+```ts
+await refineAll(Harness.fromState, {
+  fixtures: (artifact) => FixtureTable.fromArtifact("scenarios", artifact).insert("MAX_RETRIES", intFixture(MAX_RETRIES)),
+});
+```
+
+Elixir (pass `fixtures:` to `refine_all/2`):
+
+```elixir
+Scenarios.GeneratedRefinement.refine_all(Harness,
+  fixtures: fn artifact ->
+    Fixtures.from_artifact("scenarios", artifact)
+    |> Fixtures.insert("MAX_RETRIES", Fixtures.int(Retry.max_retries()))
+  end
+)
+```
+
+The bound value must implement `QuintFixture`. Each binding provides it for integers, strings and sets of them (`IntFixture` and `TextFixture` in Go, `intFixture` and `textFixture` in TypeScript, `Fixtures.int/1` and `Fixtures.text/1` in Elixir). Implement it for your own types. When someone changes the production constant, the run fails with `fixture MAX_RETRIES JSON diverged` before any scenario runs. The [generated Rust reference](https://github.com/ArchAstro/quint-refinements/blob/main/docs/reference/rust.md) has the full form.
 
 ## 5. What to assert around the replay
 
@@ -96,7 +158,8 @@ Notes on the harder ones:
 3. **Crashes.** Kill the worker process where it stands and start a fresh one under the same name. That closes its connection and rolls back its transaction, which is what a crash does.
 4. **Faults.** Prefer real state that makes production refuse (remove the record the call depends on for the length of one action) over an injected error.
 5. **Time.** Inject a clock or pause the runtime's clock. One model tick maps to a fixed real step.
-6. **Cleanup.** Rows committed on real connections outlive the test's transaction. Track what you create and delete it, then assert the database is back where it started. Check for leaked worker processes holding connections.
+6. **Orchestrators.** Drive the real orchestrator through these pause points and record each sub-call it makes. Calling its sub-functions from the adapter checks the adapter's order, not the orchestrator's. See [orchestrators.md](orchestrators.md).
+7. **Cleanup.** Rows committed on real connections outlive the test's transaction. Track what you create and delete it, then assert the database is back where it started. Check for leaked worker processes holding connections.
 
 ## 8. Fakes and fidelity
 
