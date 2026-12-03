@@ -101,7 +101,11 @@ struct Gate {
 impl Gate {
     async fn take_turn(&self) {
         let _ = self.waiting.send(());
-        self.turn.lock().await.recv().await; // the pause point
+        // The pause point. A closed channel means the adapter dropped this run:
+        // never make the sub-call.
+        if self.turn.lock().await.recv().await.is_none() {
+            std::future::pending::<()>().await;
+        }
     }
 
     fn record(&self, call: SubCall) {
@@ -151,7 +155,10 @@ impl Harness {
         );
         let task = self.runtime.spawn(async move { settler.settle(&call).await });
         // None: every sender is gone, so settle returned without a sub-call.
-        self.runtime.block_on(waiting.recv()).ok_or("settle returned before its first sub-call")?;
+        if self.runtime.block_on(waiting.recv()).is_none() {
+            let joined = self.runtime.block_on(task);
+            return Err(format!("settle returned before its first sub-call: {joined:?}"));
+        }
         Ok(Run { turn, waiting, task })
     }
 
@@ -371,7 +378,7 @@ func (snapshot) ResolveCall(string, []refinements.RuntimeValue) (refinements.Run
 
 ### TypeScript
 
-Use the async runner: the generated `refineAll` accepts methods that return promises (`MaybeAsync<Implementation>`).
+Use the async runner: the generated `refineAll` accepts methods that return promises (`MaybeAsync<Implementation>`). The code avoids constructor parameter properties, which Node's type stripping and the repo's `erasableSyntaxOnly` reject.
 
 ```ts
 import { asText, list, record, text, type Evidence, type RuntimeValue } from "quint-refinements/runtime";
@@ -380,7 +387,11 @@ import { asText, list, record, text, type Evidence, type RuntimeValue } from "qu
 class Gate {
   private onWaiting = () => {};
   private onTurn = () => {};
-  constructor(private readonly log: SubCall[]) {}
+  private readonly log: SubCall[];
+
+  constructor(log: SubCall[]) {
+    this.log = log;
+  }
 
   /** Call before letting the run move, so its next wait cannot be missed. */
   nextWait(): Promise<void> {
@@ -423,7 +434,11 @@ function returned(run: Run, wait: Promise<void>): Promise<boolean> {
 class Harness {
   private readonly calls: SubCall[] = [];
   private runs = new Map<string, Run>();
-  constructor(private readonly db: Db) {}
+  private readonly db: Db;
+
+  constructor(db: Db) {
+    this.db = db;
+  }
 
   private async start(call: string): Promise<Run> {
     const gate = new Gate(this.calls);
@@ -495,6 +510,8 @@ defmodule Settlement.Refinement do
 
   @tasks Settlement.RefinementTasks # a Task.Supervisor the test starts
   @sub_calls [{Accounts, :reserve, 1}, {Ledger, :post, 2}, {Store, :mark_settled, 1}]
+  # The model's name for each traced function.
+  @model_names %{reserve: "reserve", post: "post", mark_settled: "markSettled"}
   @statements ~w(commit rollback) ++ Settlement.known_statements()
 
   defstruct runs: %{}, pending: %{}, calls: []
@@ -632,7 +649,7 @@ defmodule Settlement.Refinement do
 
       {:trace, pid, :return_from, {_module, fun, _arity}, _result} ->
         [[call | _] | rest] = Map.fetch!(impl.pending, pid)
-        recorded = Value.record(fn: Value.text(Atom.to_string(fun)), call: Value.text(call))
+        recorded = Value.record(fn: Value.text(Map.fetch!(@model_names, fun)), call: Value.text(call))
         drain(%{impl | pending: Map.put(impl.pending, pid, rest), calls: impl.calls ++ [recorded]})
     after
       0 -> impl
@@ -644,7 +661,8 @@ end
 1. A call trace and a telemetry handler are global. Run these tests with `async: false`, start the `Task.Supervisor` with `start_supervised!`, and detach the handler in `on_exit`.
 2. The SQL sandbox's per-test transaction would hide the commits these runs make. Use the stepped-connection setup in [adapters.md](adapters.md) section 7.
 3. A statement outside a transaction commits by itself and has no `"begin"`. If a sub-call issues one, wrap that sub-call in a transaction or pause on that statement too.
-4. A sub-call that raises sends `:exception_from`, not `:return_from`, and stays pending. The run's `:DOWN` then fails the step.
+4. Each waiting run holds a pooled connection with an empty transaction open, and `snapshot` reads through the same pool. Set the repo's `pool_size` above the most runs a scenario keeps waiting at once, plus one.
+5. A sub-call that raises sends `:exception_from`, not `:return_from`, and stays pending. The run's `:DOWN` then fails the step.
 
 ## 6. When the steps can only be driven from the pure core
 
