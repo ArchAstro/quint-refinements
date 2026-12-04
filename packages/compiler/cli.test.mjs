@@ -638,9 +638,10 @@ test("a packed npm install creates and compiles a project with hoisted Quint", (
       { encoding: "utf8" },
     );
     assert.equal(installed.status, 0, installed.stderr);
+    // Same allowlist as CI (scripts/audit.mjs): Quint's pinned tar 7.x.
     const audited = spawnSync(
-      "npm",
-      ["audit", "--prefix", consumerDirectory, "--audit-level=high"],
+      process.execPath,
+      [path.join(repositoryRoot, "scripts", "audit.mjs"), "--prefix", consumerDirectory],
       { encoding: "utf8" },
     );
     assert.equal(audited.status, 0, `${audited.stdout}\n${audited.stderr}`);

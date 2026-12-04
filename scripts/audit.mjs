@@ -10,7 +10,8 @@
 // tar 8; the check fails after the expiry date so it cannot be forgotten.
 //
 // Fails on any high or critical advisory whose package is not allowed here,
-// and on any allowlist entry past its expiry.
+// and on any allowlist entry past its expiry. `--prefix <dir>` audits another
+// install (packages/compiler/cli.test.mjs audits a packed consumer install).
 
 import { spawnSync } from "node:child_process";
 
@@ -27,7 +28,9 @@ for (const [name, entry] of Object.entries(allow)) {
   }
 }
 
-const result = spawnSync("npm", ["audit", "--json"], { encoding: "utf8", shell: process.platform === "win32" });
+const prefixAt = process.argv.indexOf("--prefix");
+const prefix = prefixAt === -1 ? [] : ["--prefix", process.argv[prefixAt + 1]];
+const result = spawnSync("npm", ["audit", "--json", ...prefix], { encoding: "utf8", shell: process.platform === "win32" });
 let report;
 try {
   report = JSON.parse(result.stdout);
