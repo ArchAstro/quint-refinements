@@ -3,8 +3,9 @@
 //
 // Quint fetches the evaluator on first use with one unauthenticated GitHub API
 // request and no retry, so a single 504 or rate-limit answer fails the calling
-// command. CI runs this first, so later `quint run` calls find the evaluator
-// already installed. It is a no-op when the evaluator is present.
+// command. The nightly models workflow runs this first, so later `quint run`
+// calls find the evaluator already installed. It is a no-op when the
+// evaluator is present.
 
 import { createRequire } from "node:module";
 import { setTimeout as sleep } from "node:timers/promises";
